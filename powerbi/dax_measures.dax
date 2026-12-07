@@ -1,0 +1,72 @@
+// Quick-commerce brand performance: DAX measures
+// Model: fact_sales (orders.csv), fact_ads (ad_spend.csv), fact_targets (monthly_targets.csv),
+//        fact_inventory (inventory.csv), dim_date, dim_product, dim_city, dim_platform
+
+// ---------- Sales ----------
+Total GMV =
+SUMX ( fact_sales, fact_sales[units] * RELATED ( dim_product[price] ) )
+
+Units Sold =
+SUM ( fact_sales[units] )
+
+Orders =
+DIVIDE ( [Units Sold], 1.45 )    // demo assumption: 1.45 units per order
+
+AOV =
+DIVIDE ( [Total GMV], [Orders] )
+
+GMV MoM % =
+VAR CurrentGMV = [Total GMV]
+VAR PrevGMV =
+    CALCULATE ( [Total GMV], DATEADD ( dim_date[date], -1, MONTH ) )
+RETURN
+    DIVIDE ( CurrentGMV - PrevGMV, PrevGMV )
+
+GMV 7D Avg =
+AVERAGEX (
+    DATESINPERIOD ( dim_date[date], MAX ( dim_date[date] ), -7, DAY ),
+    [Total GMV]
+)
+
+// ---------- Targets ----------
+Target GMV =
+SUM ( fact_targets[target_gmv] )
+
+Target Achieved % =
+DIVIDE ( TOTALMTD ( [Total GMV], dim_date[date] ), [Target GMV] )
+
+RAG Status =
+VAR Ach = [Target Achieved %]
+RETURN
+    SWITCH (
+        TRUE (),
+        ISBLANK ( Ach ), BLANK (),
+        Ach >= 1,   "Green",
+        Ach >= 0.9, "Amber",
+        "Red"
+    )
+
+// ---------- Marketing ----------
+Ad Spend =
+SUM ( fact_ads[ad_spend] )
+
+ROAS =
+DIVIDE ( [Total GMV], [Ad Spend] )
+
+// ---------- Inventory ----------
+DRR 30D =
+VAR LastDay = MAX ( dim_date[date] )
+RETURN
+    CALCULATE (
+        [Units Sold],
+        DATESINPERIOD ( dim_date[date], LastDay, -30, DAY )
+    ) / 30
+
+Stock On Hand =
+CALCULATE (
+    SUM ( fact_inventory[stock_on_hand] ),
+    LASTDATE ( fact_inventory[snapshot_date] )
+)
+
+Days of Cover =
+DIVIDE ( [Stock On Hand], [DRR 30D] )
